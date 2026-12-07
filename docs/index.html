@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ml"><head><meta charset="UTF-8">
+<html lang="en"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#121212">
 <title>MusicBox</title>
@@ -56,22 +56,26 @@ svg{display:block;fill:currentColor}
 #fseek::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:#fff}
 #fseek::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:#fff;border:none}
 .times{display:flex;justify-content:space-between;font-size:12px;color:#b3b3b3;margin-top:8px;font-variant-numeric:tabular-nums}
-.fctrl{display:flex;justify-content:center;align-items:center;gap:34px;margin-top:18px}
-.fctrl button{width:56px;height:56px;padding:12px}
+.fctrl{display:flex;justify-content:space-between;align-items:center;margin-top:18px}
+.fctrl button{width:52px;height:52px;padding:12px;position:relative}
+.fctrl .sp{width:52px;height:52px}
 #fpp{width:72px;height:72px;border-radius:50%;background:#fff;color:#000;padding:18px}
+#fshuf{color:#b3b3b3}
+#fshuf.on{color:#1db954}
+#fshuf.on::after{content:"";position:absolute;left:50%;bottom:4px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:#1db954}
 </style></head><body>
 
 <div id="setup" style="display:none">
   <h1 style="margin-bottom:16px">🎵 MusicBox</h1>
-  <p>BotFather തന്ന bot token ഇവിടെ paste ചെയ്യൂ. Bot ആ channel-ൽ admin ആയിരിക്കണം.</p>
+  <p>Paste the bot token from BotFather here. The bot must be an admin of your channel.</p>
   <input type="text" id="tok" placeholder="123456:ABC-DEF...">
-  <button class="save" onclick="saveToken()">സേവ് ചെയ്യൂ</button>
+  <button class="save" onclick="saveToken()">Save</button>
 </div>
 
 <div id="main" style="display:none">
   <header>
     <div class="top"><h1>🎵 MusicBox</h1><button class="gear" onclick="changeToken()">⚙</button></div>
-    <input type="text" id="q" placeholder="പാട്ട് / ആർട്ടിസ്റ്റ് തിരയൂ...">
+    <input type="text" id="q" placeholder="Search songs / artists...">
   </header>
   <div id="msg"></div><div id="list"></div>
 </div>
@@ -80,14 +84,14 @@ svg{display:block;fill:currentColor}
 <div id="mini" onclick="openFull()">
   <div class="mi">🎶</div>
   <div class="mt"><div id="mnp"></div><div id="mnpa"></div></div>
-  <button id="mpp" onclick="event.stopPropagation();toggle()"></button>
+  <button id="mpp" aria-label="Play or pause" onclick="event.stopPropagation();toggle()"></button>
   <div id="mbar"><div id="mfill"></div></div>
 </div>
 
 <!-- Full screen player -->
 <div id="full">
   <div class="fhead">
-    <button id="fclose" onclick="closeFull()"><svg viewBox="0 0 24 24" width="28" height="28"><path d="M7.4 9.6 12 14.2l4.6-4.6L18 11l-6 6-6-6z"/></svg></button>
+    <button id="fclose" aria-label="Close" onclick="closeFull()"><svg viewBox="0 0 24 24" width="28" height="28"><path d="M7.4 9.6 12 14.2l4.6-4.6L18 11l-6 6-6-6z"/></svg></button>
     <div class="c">NOW PLAYING</div>
     <div class="fspace"></div>
   </div>
@@ -99,9 +103,11 @@ svg{display:block;fill:currentColor}
     <div class="times"><span id="fcur">0:00</span><span id="fdur">0:00</span></div>
   </div>
   <div class="fctrl">
-    <button onclick="prev()" id="fprev"></button>
-    <button id="fpp" onclick="toggle()"></button>
-    <button onclick="next()" id="fnext"></button>
+    <button id="fshuf" aria-label="Shuffle" onclick="toggleShuffle()"></button>
+    <button id="fprev" aria-label="Previous" onclick="prev()"></button>
+    <button id="fpp" aria-label="Play or pause" onclick="toggle()"></button>
+    <button id="fnext" aria-label="Next" onclick="next()"></button>
+    <div class="sp"></div>
   </div>
 </div>
 
@@ -111,24 +117,28 @@ svg{display:block;fill:currentColor}
 var KEY="musicbox_v1";
 var st;
 try{st=JSON.parse(localStorage.getItem(KEY))}catch(e){}
-if(!st)st={token:"",offset:0,songs:[]};
+if(!st)st={token:"",offset:0,songs:[],shuffle:false};
 function save(){localStorage.setItem(KEY,JSON.stringify(st))}
 
 function $(id){return document.getElementById(id)}
 var audio=$("audio"),listEl=$("list"),msg=$("msg"),q=$("q"),
 mini=$("mini"),mnp=$("mnp"),mnpa=$("mnpa"),mpp=$("mpp"),mfill=$("mfill"),
 full=$("full"),ftitle=$("ftitle"),fartist=$("fartist"),fseek=$("fseek"),
-fcur=$("fcur"),fdur=$("fdur"),fpp=$("fpp"),
-shown=[],idx=-1,curId=null,pathCache={},polling=false,dragging=false,curDur=0,fullOpen=false;
+fcur=$("fcur"),fdur=$("fdur"),fpp=$("fpp"),fshuf=$("fshuf"),
+shown=[],idx=-1,curId=null,pathCache={},polling=false,dragging=false,curDur=0,fullOpen=false,
+shuffle=!!st.shuffle,hist=[],bag=[];
 
 var ICON={
   play:'<svg viewBox="0 0 24 24" width="100%" height="100%"><path d="M8 5v14l11-7z"/></svg>',
   pause:'<svg viewBox="0 0 24 24" width="100%" height="100%"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>',
   prev:'<svg viewBox="0 0 24 24" width="100%" height="100%"><path d="M6 6h2v12H6zM9.5 12l8.5 6V6z"/></svg>',
-  next:'<svg viewBox="0 0 24 24" width="100%" height="100%"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>'
+  next:'<svg viewBox="0 0 24 24" width="100%" height="100%"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>',
+  shuffle:'<svg viewBox="0 0 24 24" width="100%" height="100%"><path d="M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>'
 };
 $("fprev").innerHTML=ICON.prev;
 $("fnext").innerHTML=ICON.next;
+fshuf.innerHTML=ICON.shuffle;
+fshuf.className=shuffle?"on":"";
 function setPP(playing){
   var ic=playing?ICON.pause:ICON.play;
   mpp.innerHTML=ic;fpp.innerHTML=ic;
@@ -145,6 +155,24 @@ function setBar(pos,dur){
   var p=dur>0?Math.min(100,pos/dur*100):0;
   fseek.style.setProperty("--p",p+"%");
   mfill.style.width=p+"%";
+}
+
+/* ---- Shuffle ---- */
+function toggleShuffle(){
+  shuffle=!shuffle;
+  st.shuffle=shuffle;save();
+  fshuf.className=shuffle?"on":"";
+  bag=[];
+}
+function pickRandom(){
+  bag=bag.filter(function(id){return shown.some(function(s){return s.id===id})});
+  if(!bag.length){
+    bag=shown.filter(function(s){return s.id!==curId}).map(function(s){return s.id});
+  }
+  if(!bag.length)return idx;
+  var k=Math.floor(Math.random()*bag.length);
+  var id=bag.splice(k,1)[0];
+  return shown.findIndex(function(s){return s.id===id});
 }
 
 /* ---- Full screen open/close (back button supported) ---- */
@@ -192,7 +220,7 @@ function saveToken(){
   st.token=t;save();start();
 }
 function changeToken(){
-  if(confirm("Token മാറ്റണോ?")){st.token="";save();start()}
+  if(confirm("Change token?")){st.token="";save();start()}
 }
 
 function poll(){
@@ -230,7 +258,7 @@ function render(){
   var ci=shown.findIndex(function(s){return s.id===curId});
   if(ci>-1)idx=ci;
   msg.style.display=shown.length?"none":"block";
-  if(!shown.length)msg.textContent="പാട്ടുകൾ ഒന്നും ഇല്ല. Telegram channel-ൽ upload ചെയ്യൂ.";
+  if(!shown.length)msg.textContent="No songs yet. Upload some to your Telegram channel.";
   listEl.innerHTML="";
   shown.forEach(function(s,i){
     var d=document.createElement("div");
@@ -261,8 +289,10 @@ function showInfo(s,sub){
   fartist.textContent=sub!==undefined?sub:(s.artist||"\u00a0");
 }
 
-function play(i){
+function play(i,back){
   idx=i;var s=shown[i];curId=s.id;
+  if(!back){hist.push(s.id);if(hist.length>200)hist.shift()}
+  bag=bag.filter(function(x){return x!==s.id});
   curDur=s.dur||0;
   mini.style.display="flex";
   showInfo(s,s.artist||"Loading...");
@@ -285,10 +315,23 @@ function play(i){
   });
 }
 function toggle(){if(!audio.src)return;audio.paused?audio.play():audio.pause()}
-function next(){if(shown.length)play((idx+1)%shown.length)}
+function next(){
+  if(!shown.length)return;
+  if(shuffle){
+    var i=pickRandom();
+    if(i>-1){play(i);return}
+  }
+  play((idx+1)%shown.length);
+}
 function prev(){
   if(!shown.length)return;
   if(audio.currentTime>3){audio.currentTime=0;return}
+  if(shuffle&&hist.length>1){
+    hist.pop();
+    var pid=hist[hist.length-1];
+    var pi=shown.findIndex(function(s){return s.id===pid});
+    if(pi>-1){play(pi,true);return}
+  }
   play((idx-1+shown.length)%shown.length);
 }
 
